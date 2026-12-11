@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Platoon simulator</title>
+<meta name="claude:search" content="An interactive simulator of an automobile platoon under adaptive cruise control, modelled as cars joined by virtual springs and dampers. Pick unidirectional or bidirectional control, the gains alpha and beta, spacing and a leader maneuver, and watch cars move on a road while charts show spacing, velocity, acceleration and fuel use over time. Includes an alpha-beta damping plane, collision warnings and a table of collisions; a classroom toy model for differential equations and control.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=STIX+Two+Text:ital@0;1&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0d1210);--ink:light-dark(#121a16,#e6eee8);--mute:light-dark(#56635c,#9aa9a0);
+--rule:light-dark(#dfe5e1,#26302b);--panel:light-dark(#f4f6f5,#141a17);
+--sign:#00653a;--signink:#ffffff;--acc:#ff5a3c;--ok:light-dark(#0a7d48,#3ccf86);--blue:light-dark(#1f6feb,#5aa2ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Overpass,system-ui,sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+.band{padding-left:max(4vw,16px);padding-right:max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header{background:var(--sign);color:var(--signink)}
+header .wrap{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 24px;padding-block:14px 12px}
+h1{font-size:clamp(26px,3.4vw,40px);line-height:1.05;margin:0;font-weight:800;letter-spacing:-.01em}
+header p{margin:0;opacity:.88;font-size:15px}
+h2{font-size:20px;line-height:1.2;margin:0 0 6px;font-weight:800}
+h3{font-size:16px;margin:0 0 4px;font-weight:800}
+#scene{display:block;width:100%;height:clamp(230px,40vh,420px);background:#9fd3f5;touch-action:pan-y}
+.bar{background:var(--sign);color:#fff}
+.bar .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding-block:10px}
+button,select{font:inherit;font-size:16px;min-height:44px;border-radius:8px;border:0;padding:0 16px;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible,canvas:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.bar button{background:#fff;color:var(--sign);font-weight:800}
+.bar button.ghost{background:transparent;color:#fff;border:2px solid rgba(255,255,255,.7)}
+.bar select{background:#0b4d2e;color:#fff;border:2px solid rgba(255,255,255,.4)}
+.prog{flex:1 1 160px;height:8px;background:rgba(255,255,255,.25);border-radius:4px;overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:#fff}
+.tread{font-weight:800;min-width:7.5em}
+.pill{padding:6px 12px;border-radius:999px;font-weight:800;font-size:15px;background:#fff;color:var(--sign)}
+.pill.warn{background:#ffd34d;color:#3a2a00}.pill.bad{background:var(--acc);color:#fff}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:8px 32px;padding-block:18px 8px}
+.ctl section{padding-bottom:10px}
+.seg{display:flex;gap:0;margin:4px 0 8px;border:2px solid var(--sign);border-radius:10px;overflow:hidden}
+.seg button{flex:1;border-radius:0;background:transparent;color:var(--ink);font-weight:600;padding:0 8px}
+.seg button[aria-pressed=true]{background:var(--sign);color:#fff}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 10px;margin-top:6px}
+.row label{font-size:15px}
+.row output{font-weight:800;font-size:15px;text-align:right;min-width:4.5em}
+.row input[type=range]{grid-column:1/-1;width:100%;height:28px;accent-color:var(--sign);margin:0}
+.row select{grid-column:1/-1;background:var(--panel);color:var(--ink);border:1px solid var(--rule);width:100%}
+.chk{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}
+.chk input{width:22px;height:22px;accent-color:var(--sign)}
+.note{font-size:13px;color:var(--mute);margin:4px 0 0}
+.only-bi{display:none}.bi .only-bi{display:grid}.lb{display:none}.bi .lb{display:inline}.bi .lu{display:none}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));border-top:3px solid var(--ink);border-bottom:1px solid var(--rule);margin-top:10px}
+.kpis div{padding:12px 12px 12px 0}
+.kpis b{display:block;font-size:clamp(26px,3vw,34px);line-height:1.1;font-weight:800}
+.kpis span{font-size:14px;color:var(--mute)}
+.kpis .bad b{color:var(--acc)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:14px 0 4px;font-size:14px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:16px;height:4px;border-radius:2px;display:inline-block}
+.plots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:18px 28px;padding-block:8px 20px}
+.plots figure{margin:0}
+.plots figcaption{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline}
+.plots figcaption small{color:var(--mute);font-size:13px}
+.plots canvas{display:block;width:100%;height:230px}
+.duo{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:24px 40px;padding-block:22px 26px;border-top:1px solid var(--rule)}
+#plane{display:block;width:100%;height:300px;cursor:crosshair;touch-action:none}
+#mpg{display:block;width:100%;height:170px}
+.read{font-size:15px;margin:8px 0 0}
+.read b{font-weight:800}
+.fuelbars{margin-top:10px;display:grid;gap:4px}
+.ftot{margin:18px 0 0}.ftot figcaption{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline}.ftot small{color:var(--mute);font-size:13px}.ftot small b{color:var(--ink)}
+#p-f{display:block;width:100%;height:200px}
+.coll{border-top:1px solid var(--rule);padding-block:22px 26px}
+.coll table{border-collapse:collapse;margin-top:8px;font-size:15px;min-width:min(100%,520px)}
+.coll th,.coll td{text-align:left;padding:7px 18px 7px 0;border-bottom:1px solid var(--rule)}
+.coll th{font-size:14px;color:var(--mute);font-weight:600}
+.coll td:nth-child(2){font-weight:800;color:var(--acc)}
+.fb{display:grid;grid-template-columns:2.6em minmax(0,1fr) 6.4em;align-items:center;gap:8px;font-size:14px}
+.fb div{height:12px;background:var(--panel);border-radius:3px;overflow:hidden}
+.fb div i{display:block;height:100%}
+.fb span:last-child{text-align:right}
+#log{margin:10px 0 0;padding:0;list-style:none;font-size:14px;max-height:120px;overflow:auto}
+#log li{padding:3px 0;border-bottom:1px solid var(--rule)}
+#log li.bad{color:var(--acc);font-weight:600}
+.eq{border-top:1px solid var(--rule);padding-block:22px 40px}
+.eq .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:12px 40px}
+.tex{overflow-x:auto;padding:8px 0}
+.m{font-family:"STIX Two Text","Cambria Math","Times New Roman",serif;font-size:19px;line-height:2.1;white-space:nowrap}
+.m i{font-style:italic}.m sub,.m sup{font-size:.68em;line-height:0}
+.ss{display:inline-flex;flex-direction:column;vertical-align:.5em;font-size:.68em;line-height:1.05;margin-left:1px}.m .ss sup,.m .ss sub{display:block;font-size:1em;vertical-align:0;line-height:1.1}
+.fr{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;margin:0 3px;line-height:1.35}.fr>span+span{border-top:1px solid currentColor;padding-top:1px}
+.ov{text-decoration:overline}.un{text-decoration:underline;text-underline-offset:3px}.pa{font-size:1.15em}
+.eq p{max-width:70ch;margin:6px 0}
+footer{color:var(--mute);font-size:13px;padding-block:0 30px}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>Platoon simulator</h1>
+<p>Adaptive cruise control as cars joined by virtual springs and dampers</p>
+</div></header>
+
+<canvas id="scene" aria-label="Animated side view of the platoon on a highway"></canvas>
+
+<div class="bar band"><div class="wrap">
+<button id="play">Pause</button>
+<button id="reset" class="ghost">Restart</button>
+<select id="speed" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+<span class="tread" id="tread">t = 0.0 s</span>
+<div class="prog" aria-hidden="true"><i id="progi"></i></div>
+<span class="pill" id="status">Formation OK</span>
+</div></div>
+
+<main>
+<div class="band"><div class="wrap ctl" id="ctl">
+<section>
+<h2>Control law</h2>
+<div class="seg" role="group" aria-label="Configuration">
+<button id="cfg-uni" aria-pressed="true">Unidirectional</button>
+<button id="cfg-bi" aria-pressed="false">Bidirectional</button>
+</div>
+<div class="row"><label for="a"><span class="lu">α = k/m</span><span class="lb">ᾱ, front stiffness</span> (1/s²)</label><output id="a-o"></output><input type="range" id="a" min="0.02" max="4" step="0.01"></div>
+<div class="row"><label for="b"><span class="lu">β = c/m</span><span class="lb">β̄, front damping</span> (1/s)</label><output id="b-o"></output><input type="range" id="b" min="0" max="4" step="0.01"></div>
+<div class="row only-bi"><label for="ab">α̲, rear stiffness (1/s²)</label><output id="ab-o"></output><input type="range" id="ab" min="0" max="4" step="0.01"></div>
+<div class="row only-bi"><label for="bb">β̲, rear damping (1/s)</label><output id="bb-o"></output><input type="range" id="bb" min="0" max="4" step="0.01"></div>
+<p class="note">Gains change live while the platoon moves. Drag the dot in the α–β plane below to set them too.</p>
+</section>
+<section>
+<h2>Platoon</h2>
+<div class="row"><label for="k">Followers k</label><output id="k-o"></output><input type="range" id="k" min="1" max="12" step="1"></div>
+<div class="row"><label for="d">Desired spacing d (m)</label><output id="d-o"></output><input type="range" id="d" min="6" max="50" step="0.5"></div>
+<div class="row"><label for="dist">Initial offset of F1 (m)</label><output id="dist-o"></output><input type="range" id="dist" min="-12" max="12" step="0.5"></div>
+<div class="row"><label for="margin">Safety margin beyond car length (m)</label><output id="margin-o"></output><input type="range" id="margin" min="0" max="15" step="0.5"></div>
+<label class="chk"><input type="checkbox" id="sat"> Limit acceleration to +3.5 / −8 m/s² (real brakes and engines)</label>
+</section>
+<section>
+<h2>Leader and fuel</h2>
+<div class="row"><label for="man">Leader maneuver v<sub>ℓ</sub>(t)</label><select id="man"></select></div>
+<div class="row"><label for="kap">Leader speed-tracking gain κ (1/s)</label><output id="kap-o"></output><input type="range" id="kap" min="0" max="3" step="0.05"></div>
+<div class="row"><label for="peak">Most efficient speed of each car (mph)</label><output id="peak-o"></output><input type="range" id="peak" min="30" max="70" step="1"></div>
+<div class="row"><label for="T">Simulation length (s)</label><output id="T-o"></output><input type="range" id="T" min="20" max="120" step="5"></div>
+<p class="note">Changing k, the maneuver, the offset or the length restarts the run.</p>
+</section>
+</div></div>
+
+<div class="band"><div class="wrap">
+<div class="kpis" id="kpis"></div>
+<div class="legend" id="legend"></div>
+<div class="plots">
+<figure><figcaption><h3>Spacing x<sup>(r−1)</sup> − x<sup>(r)</sup></h3><small>metres · dashed = d · red band = cars overlap</small></figcaption><canvas id="p-s"></canvas></figure>
+<figure><figcaption><h3>Velocity</h3><small>mph</small></figcaption><canvas id="p-v"></canvas></figure>
+<figure><figcaption><h3>Acceleration u<sub>r</sub>(t)</h3><small>m/s²</small></figcaption><canvas id="p-a"></canvas></figure>
+<figure><figcaption><h3>Spacing error e<sub>r</sub> = x<sup>(r−1)</sup> − x<sup>(r)</sup> − d</h3><small>metres</small></figcaption><canvas id="p-e"></canvas></figure>
+</div>
+</div></div>
+
+<div class="band"><div class="wrap duo">
+<section>
+<h2>The α–β plane</h2>
+<p class="note" style="margin:0 0 6px">Each spring–damper pair obeys ë + βė + αe = 0. Above the parabola β² = 4α the response is overdamped; below it, oscillatory.</p>
+<canvas id="plane" tabindex="0" aria-label="Alpha beta parameter plane; drag the point to change gains"></canvas>
+<div class="read" id="pread"></div>
+</section>
+<section>
+<h2>Fuel</h2>
+<p class="note" style="margin:0 0 6px">Illustrative model: a bell-shaped mpg-vs-speed curve, plus engine work m·a·v when accelerating.</p>
+<canvas id="mpg" aria-label="Fuel economy versus speed with each car's current speed"></canvas>
+<div class="fuelbars" id="fuel"></div>
+<figure class="ftot"><figcaption><h3>Fuel used over time</h3><small>cumulative, mgal (1 mgal = 0.001 gal) · thick line = whole platoon · <b id="ftot-n">0.000 gal</b></small></figcaption><canvas id="p-f" aria-label="Cumulative fuel use of each car and of the whole platoon over time"></canvas></figure>
+<h3 style="margin-top:16px">Safety log</h3>
+<ul id="log"></ul>
+</section>
+</div></div>
+
+<div class="band"><div class="wrap eq">
+<h2>The model being integrated</h2>
+<p>Each car obeys ẋ₁<sup>(<i>r</i>)</sup> = x₂<sup>(<i>r</i>)</sup>, ẋ₂<sup>(<i>r</i>)</sup> = u<sub><i>r</i></sub>, integrated with fourth-order Runge–Kutta at h = 0.01 s. Positions are front bumpers; a car is 4.5 m long, so spacing below 4.5 m means contact.</p>
+<div class="grid">
+<div><h3>Unidirectional (followers watch the car ahead)</h3><div class="tex m"><i>u</i><sub><i>r</i></sub> = α <span class="pa">(</span><i>x</i><span class="ss"><sup>(<i>r</i>−1)</sup><sub>1</sub></span> − <i>x</i><span class="ss"><sup>(<i>r</i>)</sup><sub>1</sub></span> − <i>d</i><span class="pa">)</span> + β <span class="pa">(</span><i>x</i><span class="ss"><sup>(<i>r</i>−1)</sup><sub>2</sub></span> − <i>x</i><span class="ss"><sup>(<i>r</i>)</sup><sub>2</sub></span><span class="pa">)</span>,&emsp;<i>r</i> = 1, …, <i>k</i></div>
+<div class="tex m"><i>u</i><sub>0</sub> = <i>ū</i>(<i>t</i>)</div></div>
+<div><h3>Bidirectional (cars also watch the car behind)</h3>
+<div class="tex m"><i>u</i><sub><i>r</i></sub> = <span class="ov">α</span> <i>e</i><sub><i>r</i></sub> + <span class="ov">β</span> <span class="pa">(</span><i>x</i><span class="ss"><sup>(<i>r</i>−1)</sup><sub>2</sub></span> − <i>x</i><span class="ss"><sup>(<i>r</i>)</sup><sub>2</sub></span><span class="pa">)</span><br>&emsp;&emsp;&ensp;− <span class="un">α</span> <i>e</i><sub><i>r</i>+1</sub> − <span class="un">β</span> <span class="pa">(</span><i>x</i><span class="ss"><sup>(<i>r</i>)</sup><sub>2</sub></span> − <i>x</i><span class="ss"><sup>(<i>r</i>+1)</sup><sub>2</sub></span><span class="pa">)</span>,&emsp;1 ≤ <i>r</i> ≤ <i>k</i> − 1</div>
+<div class="tex m"><i>u</i><sub>0</sub> = <i>ū</i>(<i>t</i>) − <span class="un">α</span> <i>e</i><sub>1</sub> − <span class="un">β</span> <span class="pa">(</span><i>x</i><span class="ss"><sup>(0)</sup><sub>2</sub></span> − <i>x</i><span class="ss"><sup>(1)</sup><sub>2</sub></span><span class="pa">)</span><br><i>u</i><sub><i>k</i></sub> = <span class="ov">α</span> <i>e</i><sub><i>k</i></sub> + <span class="ov">β</span> <span class="pa">(</span><i>x</i><span class="ss"><sup>(<i>k</i>−1)</sup><sub>2</sub></span> − <i>x</i><span class="ss"><sup>(<i>k</i>)</sup><sub>2</sub></span><span class="pa">)</span><br>where&ensp;<i>e</i><sub><i>r</i></sub> = <i>x</i><span class="ss"><sup>(<i>r</i>−1)</sup><sub>1</sub></span> − <i>x</i><span class="ss"><sup>(<i>r</i>)</sup><sub>1</sub></span> − <i>d</i></div>
+<p class="note">The leader's rear coupling carries a minus sign here, as the r = 0 case of the follower law; the handout prints it with a plus.</p></div>
+<div><h3>Leader input</h3><div class="tex m"><i>ū</i>(<i>t</i>) = <i>v̇</i><sub>ℓ</sub>(<i>t</i>) + κ <span class="pa">(</span><i>v</i><sub>ℓ</sub>(<i>t</i>) − <i>x</i><span class="ss"><sup>(0)</sup><sub>2</sub></span><span class="pa">)</span></div>
+<p class="note">Feed-forward of the chosen maneuver plus a correction that pulls the leader back to its target speed when followers tug on it.</p></div>
+<div><h3>String gain (unidirectional)</h3><div class="tex m"><span class="fr"><span><i>E</i><sub><i>r</i></sub>(<i>s</i>)</span><span><i>E</i><sub><i>r</i>−1</sub>(<i>s</i>)</span></span> = <i>G</i>(<i>s</i>) = <span class="fr"><span>β<i>s</i> + α</span><span><i>s</i><sup>2</sup> + β<i>s</i> + α</span></span>,&emsp;‖<i>G</i>‖<sub>∞</sub> = max<sub>ω</sub> |<i>G</i>(<i>i</i>ω)|</div>
+<p class="note">|G(iω)| ≤ 1 only when ω² ≥ 2α, so with constant spacing and predecessor-only information ‖G‖∞ &gt; 1 for every α, β &gt; 0: low-frequency disturbances grow down the platoon.</p></div>
+<div><h3>Fuel</h3><div class="tex m"><i>Ḟ</i><sub><i>r</i></sub> = <span class="fr"><span><i>v</i><sub><i>r</i></sub></span><span>mpg(<i>v</i><sub><i>r</i></sub>)</span></span> + <i>F</i><sub>idle</sub> + <span class="fr"><span><i>m</i> · max(<i>u</i><sub><i>r</i></sub>, 0) · <i>v</i><sub><i>r</i></sub></span><span>η <i>E</i><sub>gal</sub></span></span><br>mpg(<i>v</i>) = 12 + 26 exp<span class="pa">(</span>−<span class="pa">(</span>(<i>v</i> − <i>v</i>*) / 30<span class="pa">)</span><sup>2</sup><span class="pa">)</span></div>
+<p class="note">v in mph, m = 1500 kg, η = 0.25, E<sub>gal</sub> = 1.21×10⁸ J, F<sub>idle</sub> = 0.15 gal/h. No drafting benefit is modelled.</p></div>
+</div>
+</div></div>
+<div class="band"><div class="wrap coll">
+<h2>Collisions in this run</h2>
+<p class="note" id="coll-sum">No collisions in this run.</p>
+<div class="scroll"><table id="coll-t" hidden><thead><tr><th>#</th><th>Cars (rear → front)</th><th>Time</th><th>Closing speed</th></tr></thead><tbody></tbody></table></div>
+</div></div>
+</main>
+<footer class="band"><div class="wrap">Toy model for teaching; numbers are illustrative, not vehicle data.</div></footer>
+
+<script>
+{
+const MPH=0.44704, CAR=4.5, H=0.01, SAMPLE=0.05, MASS=1500, ETA=0.25, EGAL=1.21e8;
+const P={cfg:'uni',k:5,d:20,a:0.6,b:1.6,ab:0.3,bb:0.8,kap:1,man:'step',dist:0,margin:5,sat:false,peak:50,T:60};
+const MAN={
+  step:{name:'Task 9: 40 → 60 mph in 1 s',pts:[[0,40],[3,40],[4,60]]},
+  brake:{name:'Hard braking 60 → 20 mph, then recover',pts:[[0,60],[3,60],[6.6,20],[16,20],[28,50]]},
+  stopgo:{name:'Stop-and-go traffic',pts:[[0,35],[4,35],[8,5],[14,5],[18,35],[26,35],[30,5],[36,5],[40,35],[48,35],[52,5],[58,5],[62,35],[70,35],[74,5],[80,5],[84,35]]},
+  sine:{name:'Leader speed oscillates ±8 mph (10 s period)',f:t=>50+8*Math.sin(2*Math.PI*t/10),df:t=>8*2*Math.PI/10*Math.cos(2*Math.PI*t/10)},
+  cruise:{name:'Steady 50 mph cruise (watch the offset settle)',pts:[[0,50]]}
+};
+function vl(t){const m=MAN[P.man];if(m.f)return m.f(t)*MPH;const p=m.pts;if(t<=p[0][0])return p[0][1]*MPH;for(let i=1;i<p.length;i++)if(t<p[i][0]){const[t0,v0]=p[i-1],[t1,v1]=p[i];return(v0+(v1-v0)*(t-t0)/(t1-t0))*MPH}return p[p.length-1][1]*MPH}
+function al(t){const m=MAN[P.man];if(m.df)return m.df(t)*MPH;const p=m.pts;for(let i=1;i<p.length;i++)if(t>=p[i-1][0]&&t<p[i][0])return(p[i][1]-p[i-1][1])/(p[i][0]-p[i-1][0])*MPH;return 0}
+
+let n,x,v,u,fuel,miles,t,hist,collided,contact,crashes,events,running=true,lastWarn,acc=0;
+const $=id=>document.getElementById(id);
+
+function reset(){
+  n=P.k+1;t=0;acc=0;x=new Float64Array(n);v=new Float64Array(n);u=new Float64Array(n);fuel=new Float64Array(n);miles=new Float64Array(n);
+  for(let i=0;i<n;i++){x[i]=-i*P.d;v[i]=vl(0)}
+  if(n>1)x[1]-=P.dist;for(let i=2;i<n;i++)x[i]=x[1]-(i-1)*P.d;
+  hist={t:[],s:[],e:[],v:[],a:[],f:[]};for(let i=0;i<n;i++){hist.s.push([]);hist.e.push([]);hist.v.push([]);hist.a.push([]);hist.f.push([])}hist.f.push([]);
+  collided=new Array(n).fill(false);contact=new Array(n).fill(false);crashes=[];lastWarn=new Array(n).fill(-99);events=[];
+  accel(t,x,v,u);sample();buildLegend();renderLog();renderColl();
+}
+function sat(a){return P.sat?Math.max(-8,Math.min(3.5,a)):a}
+function accel(tt,X,V,out){
+  const bi=P.cfg==='bi',d=P.d,{a,b,ab,bb}=P;
+  for(let r=0;r<n;r++){
+    let w=0;
+    if(r===0)w=al(tt)+P.kap*(vl(tt)-V[0]);
+    else w=a*(X[r-1]-X[r]-d)+b*(V[r-1]-V[r]);
+    if(bi&&r<n-1)w-=ab*(X[r]-X[r+1]-d)+bb*(V[r]-V[r+1]);
+    out[r]=sat(w);
+  }
+}
+function step(){
+  const N=n;const tx=new Float64Array(N),tv=new Float64Array(N),a1=new Float64Array(N),a2=new Float64Array(N),a3=new Float64Array(N),a4=new Float64Array(N);
+  accel(t,x,v,a1);
+  for(let i=0;i<N;i++){tx[i]=x[i]+H/2*v[i];tv[i]=v[i]+H/2*a1[i]}
+  const v2=tv.slice();accel(t+H/2,tx,tv,a2);
+  for(let i=0;i<N;i++){tx[i]=x[i]+H/2*v2[i];tv[i]=v[i]+H/2*a2[i]}
+  const v3=tv.slice();accel(t+H/2,tx,tv,a3);
+  for(let i=0;i<N;i++){tx[i]=x[i]+H*v3[i];tv[i]=v[i]+H*a3[i]}
+  const v4=tv.slice();accel(t+H,tx,tv,a4);
+  for(let i=0;i<N;i++){
+    x[i]+=H/6*(v[i]+2*v2[i]+2*v3[i]+v4[i]);
+    v[i]+=H/6*(a1[i]+2*a2[i]+2*a3[i]+a4[i]);
+    u[i]=a1[i];
+    const sp=Math.max(0,v[i]),mph=sp/MPH;
+    fuel[i]+=H*(mph/mpgAt(mph)/3600+0.15/3600+MASS*Math.max(u[i],0)*sp/(ETA*EGAL));
+    miles[i]+=H*sp/1609.34;
+  }
+  t+=H;
+  for(let r=1;r<N;r++){const s=x[r-1]-x[r];
+    if(s<CAR&&!contact[r]){contact[r]=true;crashes.push({r,t,cv:(v[r]-v[r-1])/MPH});renderColl();if(!collided[r]){collided[r]=true;events.unshift({bad:1,txt:`Collision: ${nm(r)} hits ${nm(r-1)} at t = ${t.toFixed(1)} s`});renderLog()}}
+    if(s>=CAR)contact[r]=false;
+    else if(s<CAR+P.margin&&s>=CAR&&t-lastWarn[r]>3){lastWarn[r]=t;events.unshift({txt:`${nm(r)} within safety margin of ${nm(r-1)} (${s.toFixed(1)} m) at t = ${t.toFixed(1)} s`});renderLog()}}
+}
+function mpgAt(mph){return 12+26*Math.exp(-(((mph-P.peak)/30)**2))}
+function nm(i){return i===0?'L':'F'+i}
+function sample(){hist.t.push(t);for(let i=0;i<n;i++){const s=i?x[i-1]-x[i]:NaN;hist.s[i].push(s);hist.e[i].push(s-P.d);hist.v[i].push(v[i]/MPH);hist.a[i].push(u[i]);hist.f[i].push(fuel[i]*1000)}hist.f[n].push(fuel.reduce((p,q)=>p+q,0)*1000)}
+
+function color(i){if(i===0)return getComputedStyle(document.documentElement).getPropertyValue('--ok').trim()||'#0a7d48';const f=P.k>1?(i-1)/(P.k-1):0;return`hsl(${205+f*135} 72% 52%)`}
+function buildLegend(){$('legend').innerHTML=Array.from({length:n},(_,i)=>`<span><i style="background:${color(i)}"></i>${i?'Follower '+i:'Leader'}</span>`).join('')}
+function renderColl(){const tb=$('coll-t');tb.hidden=!crashes.length;
+  $('coll-sum').textContent=crashes.length?`${crashes.length} collision${crashes.length>1?'s':''} in this run.`:'No collisions in this run.';
+  tb.tBodies[0].innerHTML=crashes.map((c,i)=>`<tr><td>${i+1}</td><td>${nm(c.r)} → ${nm(c.r-1)}</td><td>${c.t.toFixed(2)} s</td><td>${Math.abs(c.cv).toFixed(1)} mph</td></tr>`).join('')}
+function renderLog(){$('log').innerHTML=events.length?events.slice(0,30).map(e=>`<li class="${e.bad?'bad':''}">${e.txt}</li>`).join(''):'<li>No warnings yet.</li>'}
+
+/* ---------- canvas helpers ---------- */
+function fit(cv){const r=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(cv.width!==Math.round(w*r)||cv.height!==Math.round(h*r)){cv.width=Math.round(w*r);cv.height=Math.round(h*r)}const c=cv.getContext('2d');c.setTransform(r,0,0,r,0,0);return[c,w,h]}
+function css(n){return getComputedStyle(document.body).getPropertyValue(n).trim()}
+function ticks(lo,hi,m){const sp=(hi-lo)/m,p=10**Math.floor(Math.log10(sp)),f=sp/p,st=(f<1.5?1:f<3?2:f<7?5:10)*p,o=[];for(let v=Math.ceil(lo/st)*st;v<=hi+1e-9;v+=st)o.push(+v.toFixed(10));return o}
+
+function plot(cv,key,o={}){
+  const[c,w,h]=fit(cv);const ink=css('--ink'),mute=css('--mute'),rule=css('--rule'),accC=css('--acc');
+  c.clearRect(0,0,w,h);c.font='13px Overpass,sans-serif';
+  const L=46,R=10,T=10,B=24,pw=w-L-R,ph=h-T-B,T0=0,T1=P.T;
+  const from=o.skipLeader?1:0,up=o.total?n+1:n;let lo=Infinity,hi=-Infinity;
+  for(let i=from;i<up;i++)for(const y of hist[key][i])if(isFinite(y)){if(y<lo)lo=y;if(y>hi)hi=y}
+  for(const y of(o.inc||[])){lo=Math.min(lo,y);hi=Math.max(hi,y)}
+  if(!isFinite(lo)){lo=-1;hi=1}
+  if(o.sym){const m=Math.max(Math.abs(lo),Math.abs(hi),0.5);lo=-m;hi=m}
+  if(hi-lo<1e-6){hi+=1;lo-=1}const pad=(hi-lo)*0.08;lo-=pad;hi+=pad;
+  const X=s=>L+(s-T0)/(T1-T0)*pw,Y=y=>T+(hi-y)/(hi-lo)*ph;
+  c.strokeStyle=rule;c.fillStyle=mute;c.lineWidth=1;c.textAlign='right';c.textBaseline='middle';
+  for(const y of ticks(lo,hi,5)){c.beginPath();c.moveTo(L,Y(y)+.5);c.lineTo(w-R,Y(y)+.5);c.stroke();c.fillText(String(+y.toFixed(2)),L-6,Y(y))}
+  c.textAlign='center';c.textBaseline='top';
+  for(const s of ticks(T0,T1,8))c.fillText(s+' s',X(s),h-B+6);
+  if(o.danger!=null&&o.danger>lo){c.fillStyle=accC;c.globalAlpha=.14;c.fillRect(L,Y(Math.min(o.danger,hi)),pw,Y(lo)-Y(Math.min(o.danger,hi)));c.globalAlpha=1}
+  for(const r of(o.ref||[])){c.strokeStyle=ink;c.setLineDash([5,4]);c.beginPath();c.moveTo(L,Y(r)+.5);c.lineTo(w-R,Y(r)+.5);c.stroke();c.setLineDash([])}
+  c.save();c.beginPath();c.rect(L,T,pw,ph);c.clip();
+  const N=hist.t.length,stp=Math.max(1,Math.floor(N/pw));
+  for(let i=up-1;i>=from;i--){const d=hist[key][i];c.strokeStyle=i===n?ink:color(i);c.lineWidth=i===n?3.5:i===0?2.5:1.8;c.beginPath();let on=false;
+    for(let j=0;j<N;j+=stp){const y=d[j];if(!isFinite(y)){on=false;continue}const px=X(hist.t[j]),py=Y(y);on?c.lineTo(px,py):c.moveTo(px,py);on=true}
+    if(N){const y=d[N-1];if(isFinite(y))c.lineTo(X(hist.t[N-1]),Y(y))}c.stroke()}
+  c.restore();
+  c.strokeStyle=mute;c.beginPath();c.moveTo(X(t)+.5,T);c.lineTo(X(t)+.5,T+ph);c.stroke();
+}
+
+/* ---------- scene ---------- */
+const sc=$('scene');let cam={s:0,c:0};
+function car(c,xf,len,gy,col,ang,flag,night){
+  const U=len,P2=(ux,uy)=>[xf-U+ux*U,gy-uy*U];
+  c.fillStyle='rgba(0,0,0,.25)';c.beginPath();c.ellipse(xf-U/2,gy+U*.015,U*.52,U*.035,0,0,7);c.fill();
+  // body
+  c.fillStyle=col;c.beginPath();
+  let p=P2(0.02,0.07);c.moveTo(...p);
+  for(const q of[[0,0.2],[0.05,0.25],[0.22,0.27],[0.34,0.42],[0.66,0.42],[0.8,0.27],[0.96,0.24],[1,0.18],[1,0.08],[0.97,0.06]])c.lineTo(...P2(...q));
+  c.closePath();c.fill();
+  // shading plane
+  c.fillStyle='rgba(0,0,0,.18)';c.beginPath();c.moveTo(...P2(0.02,0.07));c.lineTo(...P2(0.97,0.06));c.lineTo(...P2(1,0.12));c.lineTo(...P2(0,0.13));c.closePath();c.fill();
+  c.fillStyle='rgba(255,255,255,.35)';c.fillRect(...P2(0.06,0.255),U*0.14,U*0.012);
+  // windows
+  c.fillStyle=night?'#9fc6e8':'#d9eefc';c.beginPath();c.moveTo(...P2(0.27,0.28));c.lineTo(...P2(0.36,0.395));c.lineTo(...P2(0.49,0.395));c.lineTo(...P2(0.49,0.28));c.closePath();c.fill();
+  c.beginPath();c.moveTo(...P2(0.52,0.28));c.lineTo(...P2(0.52,0.395));c.lineTo(...P2(0.645,0.395));c.lineTo(...P2(0.75,0.28));c.closePath();c.fill();
+  // lights
+  c.fillStyle='#ffe9a8';c.fillRect(...P2(0.965,0.215),U*0.035,U*0.03);
+  c.fillStyle='#e0302a';c.fillRect(...P2(0,0.2),U*0.03,U*0.035);
+  if(night){const g=c.createLinearGradient(xf,0,xf+U*1.2,0);g.addColorStop(0,'rgba(255,240,180,.35)');g.addColorStop(1,'rgba(255,240,180,0)');c.fillStyle=g;c.beginPath();c.moveTo(...P2(1,0.23));c.lineTo(xf+U*1.2,gy-U*0.32);c.lineTo(xf+U*1.2,gy);c.closePath();c.fill()}
+  // wheels
+  for(const wx of[0.2,0.8]){const[cx,cy]=P2(wx,0.085),rr=U*0.085;c.fillStyle='#1b1d1f';c.beginPath();c.arc(cx,cy,rr,0,7);c.fill();c.fillStyle='#b9c0c5';c.beginPath();c.arc(cx,cy,rr*.5,0,7);c.fill();
+    c.strokeStyle='#5d656b';c.lineWidth=Math.max(1,rr*.15);for(let k=0;k<3;k++){const q=ang+k*2.094;c.beginPath();c.moveTo(cx,cy);c.lineTo(cx+Math.cos(q)*rr*.5,cy+Math.sin(q)*rr*.5);c.stroke()}}
+  if(flag){c.strokeStyle=flag;c.lineWidth=3;c.strokeRect(xf-U-4,gy-U*.46,U+8,U*.5)}
+}
+function spring(c,x0,x1,y,amp,col){if(x1-x0<4)return;const N=9,seg=(x1-x0)/(N*2);c.strokeStyle=col;c.lineWidth=2;c.beginPath();c.moveTo(x0,y);c.lineTo(x0+seg,y);
+  for(let i=1;i<N*2;i++)c.lineTo(x0+seg+i*(x1-x0-2*seg)/(N*2),y+(i%2?-amp:amp));c.lineTo(x1-seg,y);c.lineTo(x1,y);c.stroke()}
+function drawScene(){
+  const[c,w,h]=fit(sc);const night=matchMedia('(prefers-color-scheme: dark)').matches&&document.documentElement.dataset.theme!=='light'||document.documentElement.dataset.theme==='dark';
+  const front=x[0],back=x[n-1]-CAR,span=Math.max(front-back,1);
+  const ts=Math.max(0.4,Math.min(16,(w-90)/(span+8)));cam.s=cam.s?cam.s+(ts-cam.s)*0.08:ts;const s=cam.s;cam.c=(front+back)/2;
+  const X=m=>w/2+(m-cam.c)*s;
+  const horizon=h*0.5,gy=h*0.78;
+  let g=c.createLinearGradient(0,0,0,horizon);g.addColorStop(0,night?'#08162a':'#7cc3ef');g.addColorStop(1,night?'#1d3550':'#dff1fb');c.fillStyle=g;c.fillRect(0,0,w,horizon);
+  if(night){c.fillStyle='rgba(255,255,255,.7)';for(let i=0;i<40;i++){const sx=((i*137.5-cam.c*s*0.01)%w+w)%w,sy=(i*53)%(horizon*0.8);c.fillRect(sx,sy,1.5,1.5)}}
+  else{c.fillStyle='#fff6c8';c.beginPath();c.arc(w*0.85,horizon*0.35,Math.min(28,h*0.08),0,7);c.fill()}
+  // hills, three layers
+  const layers=night?['#1f3a4a','#1a3a2c','#163322']:['#a9cfc0','#6fae7f','#4d9460'],par=[0.03,0.08,0.16],hh=[0.16,0.12,0.08];
+  layers.forEach((col,j)=>{c.fillStyle=col;c.beginPath();c.moveTo(0,horizon+h*0.05);const off=cam.c*s*par[j];
+    for(let px=0;px<=w+10;px+=10){const q=(px+off)/(140+j*60);c.lineTo(px,horizon+h*0.04-(Math.sin(q)*0.5+Math.sin(q*0.37+j)*0.5+1)*h*hh[j]*0.5-j*2)}
+    c.lineTo(w,horizon+h*0.05);c.closePath();c.fill()});
+  c.fillStyle=night?'#163322':'#4d9460';c.fillRect(0,horizon+h*0.04,w,h);
+  // road
+  const rt=h*0.6,rb=h*0.88;c.fillStyle=night?'#25292c':'#3c4144';c.fillRect(0,rt,w,rb-rt);
+  c.fillStyle=night?'#2e3336':'#4a5054';c.fillRect(0,rt,w,(rb-rt)*0.08);
+  c.fillStyle='#e9ecee';c.fillRect(0,rb-3,w,3);c.fillRect(0,rt+(rb-rt)*0.08,w,2);
+  const dash=12,gap=18,mid=rt+(rb-rt)*0.36;const m0=Math.floor((cam.c-w/2/s)/(dash+gap))*(dash+gap);
+  c.fillStyle='#f4f4f0';for(let m=m0;X(m)<w;m+=dash+gap)c.fillRect(X(m),mid,dash*s,3);
+  // distance posts
+  const st=s>4?10:s>1.2?50:200;c.font='600 12px Overpass,sans-serif';c.textAlign='center';
+  for(let m=Math.floor((cam.c-w/2/s)/st)*st;X(m)<w+20;m+=st){const px=X(m);c.fillStyle='#e9ecee';c.fillRect(px-1,rb,2,8);if(Math.round(m/st)%(st===10?5:2)===0){c.fillStyle=night?'#cfe':'#fff';c.fillText(Math.round(m)+' m',px,rb+10)}}
+  // springs
+  const amp=Math.max(3,CAR*s*0.05);
+  for(let r=1;r<n;r++){const e=x[r-1]-x[r]-P.d,col=Math.abs(e)<0.3?'#e9ecee':e>0?'#7fb8ff':'#ff8a70';spring(c,X(x[r]),X(x[r-1]-CAR),gy-CAR*s*0.15,amp,col)}
+  // cars
+  const len=CAR*s;c.textAlign='center';
+  for(let r=n-1;r>=0;r--){const xf=X(x[r]);if(xf<-len||xf-len>w+len)continue;
+    const s1=r?x[r-1]-x[r]:99,s2=r<n-1?x[r]-x[r+1]:99;const flag=collided[r]||Math.min(s1,s2)<CAR?css('--acc'):Math.min(s1,s2)<CAR+P.margin?'#ffd34d':null;
+    car(c,xf,len,gy,color(r),x[r]/(CAR*0.085)%(Math.PI*2),flag,night);
+    c.fillStyle='#fff';c.font=`800 ${Math.max(12,Math.min(16,len*0.22))}px Overpass,sans-serif`;c.fillText(nm(r),xf-len/2,gy+16);
+    if(len>46){c.font='600 12px Overpass,sans-serif';c.fillStyle=night?'#e6eee8':'#10202a';c.fillText((v[r]/MPH).toFixed(0)+' mph',xf-len/2,gy-len*0.5-6)}}
+  c.textAlign='left';c.font='600 13px Overpass,sans-serif';c.fillStyle=night?'#e6eee8':'#0f2a3a';
+  c.fillText(P.cfg==='uni'?'Unidirectional: each follower reacts to the car ahead':'Bidirectional: each car reacts to the cars ahead and behind',14,20);
+  c.fillText('Springs: blue stretched, coral compressed, white at d',14,38);
+}
+
+/* ---------- α–β plane ---------- */
+const pl=$('plane');const AM=4,BM=4;let drag=null;
+function gInf(a,b){let m=1;for(let i=0;i<500;i++){const w=10**(-3+i*5/500),w2=w*w,num=a*a+b*b*w2,den=(a-w2)**2+b*b*w2,g=Math.sqrt(num/den);if(g>m)m=g}return m}
+function drawPlane(){
+  const[c,w,h]=fit(pl);const ink=css('--ink'),mute=css('--mute'),rule=css('--rule');const L=44,R=12,T=10,B=30,pw=w-L-R,ph=h-T-B;
+  const X=a=>L+a/AM*pw,Y=b=>T+(1-b/BM)*ph;c.clearRect(0,0,w,h);c.font='13px Overpass,sans-serif';
+  c.fillStyle=css('--ok');c.globalAlpha=.13;c.beginPath();c.moveTo(X(0),Y(0));for(let a=0;a<=AM;a+=0.02)c.lineTo(X(a),Y(Math.min(BM,2*Math.sqrt(a))));c.lineTo(X(AM),Y(BM));c.lineTo(X(0),Y(BM));c.closePath();c.fill();
+  c.fillStyle=css('--acc');c.globalAlpha=.09;c.beginPath();c.moveTo(X(0),Y(0));for(let a=0;a<=AM;a+=0.02)c.lineTo(X(a),Y(Math.min(BM,2*Math.sqrt(a))));c.lineTo(X(AM),Y(0));c.closePath();c.fill();c.globalAlpha=1;
+  c.strokeStyle=rule;c.fillStyle=mute;c.textAlign='right';c.textBaseline='middle';
+  for(let b=0;b<=BM;b++){c.beginPath();c.moveTo(L,Y(b)+.5);c.lineTo(w-R,Y(b)+.5);c.stroke();c.fillText(b,L-6,Y(b))}
+  c.textAlign='center';c.textBaseline='top';for(let a=0;a<=AM;a++){c.beginPath();c.moveTo(X(a)+.5,T);c.lineTo(X(a)+.5,T+ph);c.stroke();c.fillText(a,X(a),T+ph+5)}
+  c.fillStyle=ink;c.fillText('α (1/s²)',L+pw/2,T+ph+16);c.save();c.translate(12,T+ph/2);c.rotate(-Math.PI/2);c.fillText('β (1/s)',0,-6);c.restore();
+  c.strokeStyle=ink;c.lineWidth=2;c.beginPath();for(let a=0;a<=AM;a+=0.02){const p=[X(a),Y(Math.min(BM,2*Math.sqrt(a)))];a?c.lineTo(...p):c.moveTo(...p)}c.stroke();
+  c.font='800 13px Overpass,sans-serif';c.fillStyle=ink;c.textAlign='left';c.fillText('overdamped  β² > 4α',X(0.15),Y(3.7));c.textAlign='right';c.fillText('underdamped (oscillatory)',X(3.9),Y(0.5));
+  c.textAlign='left';c.font='13px Overpass,sans-serif';c.fillText('β² = 4α',X(2.9)+6,Y(2*Math.sqrt(2.9))+4);
+  const pts=[{a:P.a,b:P.b,lab:P.cfg==='bi'?'(ᾱ, β̄)':'(α, β)'}];if(P.cfg==='bi')pts.push({a:P.ab,b:P.bb,lab:'(α̲, β̲)',hollow:1});
+  for(const p of pts){const px=X(Math.min(p.a,AM)),py=Y(Math.min(p.b,BM));c.beginPath();c.arc(px,py,8,0,7);c.fillStyle=p.hollow?css('--bg'):css('--sign');c.fill();c.lineWidth=3;c.strokeStyle=p.hollow?css('--sign'):'#fff';c.stroke();
+    c.fillStyle=ink;c.font='800 13px Overpass,sans-serif';c.textAlign=px>w-90?'right':'left';c.fillText(p.lab,px+(px>w-90?-12:12),py-16)}
+}
+function planeRead(){
+  const a=P.a,b=P.b,z=b/(2*Math.sqrt(a)),D=b*b-4*a;
+  const ev=D>=0?`λ = ${((-b+Math.sqrt(D))/2).toFixed(3)}, ${((-b-Math.sqrt(D))/2).toFixed(3)}`:`λ = ${(-b/2).toFixed(3)} ± ${(Math.sqrt(-D)/2).toFixed(3)}i`;
+  let s=`<b>${P.cfg==='bi'?'Front pair':'One follower'}:</b> damping ratio ζ = β/(2√α) = <b>${z.toFixed(2)}</b> (${z>1?'overdamped':z===1?'critical':'oscillatory'}), ${ev}, settling time ≈ ${(4/Math.max(1e-6,D>=0?(b-Math.sqrt(D))/2:b/2)).toFixed(1)} s.`;
+  if(P.cfg==='uni'){const g=gInf(a,b);s+=`<br><b>String gain</b> ‖G‖∞ = <b>${g.toFixed(3)}</b>: a disturbance at the right frequency grows ×${g.toFixed(2)} per car, about ×${(g**P.k).toFixed(2)} by follower ${P.k}.`}
+  else s+=`<br>Rear coupling α̲ = ${P.ab.toFixed(2)}, β̲ = ${P.bb.toFixed(2)}; each car is pulled by both neighbours, so the leader feels the platoon too.`;
+  $('pread').innerHTML=s;
+}
+function planeSet(ev,start){const r=pl.getBoundingClientRect(),L=44,R=12,T=10,B=30,pw=r.width-L-R,ph=r.height-T-B;
+  const a=Math.max(0.02,Math.min(AM,(ev.clientX-r.left-L)/pw*AM)),b=Math.max(0,Math.min(BM,(1-(ev.clientY-r.top-T)/ph)*BM));
+  if(start){drag='a';if(P.cfg==='bi'&&Math.hypot(a-P.ab,b-P.bb)<Math.hypot(a-P.a,b-P.b))drag='ab'}
+  if(drag==='ab'){P.ab=+a.toFixed(2);P.bb=+b.toFixed(2)}else{P.a=+a.toFixed(2);P.b=+b.toFixed(2)}syncInputs();planeRead()}
+pl.addEventListener('pointerdown',e=>{pl.setPointerCapture(e.pointerId);planeSet(e,true)});
+pl.addEventListener('pointermove',e=>{if(drag)planeSet(e)});
+pl.addEventListener('pointerup',()=>drag=null);pl.addEventListener('pointercancel',()=>drag=null);
+pl.addEventListener('keydown',e=>{const d={ArrowRight:[0.05,0],ArrowLeft:[-0.05,0],ArrowUp:[0,0.05],ArrowDown:[0,-0.05]}[e.key];if(!d)return;e.preventDefault();P.a=+Math.max(0.02,Math.min(AM,P.a+d[0])).toFixed(2);P.b=+Math.max(0,Math.min(BM,P.b+d[1])).toFixed(2);syncInputs();planeRead()});
+
+/* ---------- fuel ---------- */
+function drawFuel(){
+  const[c,w,h]=fit($('mpg'));const ink=css('--ink'),mute=css('--mute'),rule=css('--rule');const L=36,R=10,T=8,B=24,pw=w-L-R,ph=h-T-B,VM=90,MM=40;
+  const X=s=>L+s/VM*pw,Y=m=>T+(1-m/MM)*ph;c.clearRect(0,0,w,h);c.font='13px Overpass,sans-serif';
+  c.strokeStyle=rule;c.fillStyle=mute;c.textAlign='right';c.textBaseline='middle';for(const m of[0,10,20,30,40]){c.beginPath();c.moveTo(L,Y(m)+.5);c.lineTo(w-R,Y(m)+.5);c.stroke();c.fillText(m,L-6,Y(m))}
+  c.textAlign='center';c.textBaseline='top';for(let s=0;s<=VM;s+=15)c.fillText(s+(s===VM?' mph':''),X(s),T+ph+6);
+  c.strokeStyle=ink;c.lineWidth=2;c.beginPath();for(let s=0;s<=VM;s+=1){const p=[X(s),Y(mpgAt(s))];s?c.lineTo(...p):c.moveTo(...p)}c.stroke();
+  c.textAlign='left';c.fillStyle=ink;c.fillText('mpg',L+4,T+2);
+  for(let i=n-1;i>=0;i--){const s=Math.max(0,Math.min(VM,v[i]/MPH));c.fillStyle=color(i);c.beginPath();c.arc(X(s),Y(mpgAt(s)),6,0,7);c.fill();c.strokeStyle=css('--bg');c.lineWidth=1.5;c.stroke()}
+  const mx=Math.max(...fuel,1e-9);
+  $('fuel').innerHTML=Array.from({length:n},(_,i)=>`<div class="fb"><span>${nm(i)}</span><div><i style="width:${(fuel[i]/mx*100).toFixed(1)}%;background:${color(i)}"></i></div><span>${(fuel[i]*1000).toFixed(1)} mgal</span></div>`).join('');
+}
+
+/* ---------- KPIs ---------- */
+function kpis(){
+  let minS=Infinity,minR=0,maxE=0,maxER=0,pa=0,paR=0;
+  for(let r=1;r<n;r++)for(const s of hist.s[r]){if(s<minS){minS=s;minR=r}if(Math.abs(s-P.d)>maxE){maxE=Math.abs(s-P.d);maxER=r}}
+  for(let r=0;r<n;r++)for(const a of hist.a[r])if(Math.abs(a)>pa){pa=Math.abs(a);paR=r}
+  const F=fuel.reduce((p,q)=>p+q,0),M=miles.reduce((p,q)=>p+q,0);
+  const bad=minS<CAR;
+  $('kpis').innerHTML=[
+    [minS.toFixed(1)+' m',`closest spacing so far (${nm(minR)} behind ${nm(minR-1)})`,bad],
+    [maxE.toFixed(1)+' m',`largest spacing error (${nm(maxER)})`],
+    [pa.toFixed(1)+' m/s²',`peak |acceleration| (${nm(paR)}), ${(pa/9.81).toFixed(2)} g`,pa>8],
+    [(F>0?M/F:0).toFixed(1)+' mpg',`platoon fuel economy, ${(F*1000).toFixed(0)} mgal used`]
+  ].map(([b,s,x])=>`<div class="${x?'bad':''}"><b>${b}</b><span>${s}</span></div>`).join('');
+  const st=$('status');const cnow=[...collided].some(Boolean);let warn=false;for(let r=1;r<n;r++)if(x[r-1]-x[r]<CAR+P.margin)warn=true;
+  st.className='pill'+(cnow?' bad':warn?' warn':'');st.textContent=cnow?'Collision occurred':warn?'Inside safety margin':'Formation OK';
+}
+
+/* ---------- controls ---------- */
+const fmt={a:v=>v.toFixed(2),b:v=>v.toFixed(2),ab:v=>v.toFixed(2),bb:v=>v.toFixed(2),k:v=>v,d:v=>v.toFixed(1)+' m',dist:v=>(v>0?'+':'')+v.toFixed(1)+' m',margin:v=>v.toFixed(1)+' m',kap:v=>v.toFixed(2),peak:v=>v+' mph',T:v=>v+' s'};
+const restartKeys=new Set(['k','dist','T']);
+$('man').innerHTML=Object.entries(MAN).map(([k,m])=>`<option value="${k}">${m.name}</option>`).join('');
+function syncInputs(){for(const k in fmt){$(k).value=P[k];$(k+'-o').textContent=fmt[k](P[k])}$('man').value=P.man;$('sat').checked=P.sat;
+  $('cfg-uni').setAttribute('aria-pressed',P.cfg==='uni');$('cfg-bi').setAttribute('aria-pressed',P.cfg==='bi');document.body.classList.toggle('bi',P.cfg==='bi');
+  try{localStorage.setItem('platoon-params',JSON.stringify(P))}catch(e){}}
+for(const k in fmt)$(k).addEventListener('input',e=>{P[k]=+e.target.value;syncInputs();planeRead();if(restartKeys.has(k))reset()});
+$('man').addEventListener('change',e=>{P.man=e.target.value;syncInputs();reset();setRun(true)});
+$('sat').addEventListener('change',e=>{P.sat=e.target.checked;syncInputs()});
+for(const c of['uni','bi'])$('cfg-'+c).addEventListener('click',()=>{P.cfg=c;syncInputs();planeRead()});
+function setRun(r){running=r;$('play').textContent=r?'Pause':'Play'}
+$('play').addEventListener('click',()=>{if(t>=P.T-1e-9){reset();setRun(true)}else setRun(!running)});
+$('reset').addEventListener('click',()=>{reset();setRun(true)});
+
+try{const s=JSON.parse(localStorage.getItem('platoon-params')||'null');if(s)for(const k in P)if(k in s&&typeof s[k]===typeof P[k]&&(k!=='man'||MAN[s[k]]))P[k]=s[k]}catch(e){}
+
+/* ---------- loop ---------- */
+let last=performance.now(),frame=0;
+function loop(now){
+  const dt=Math.min(0.1,(now-last)/1000);last=now;
+  if(running&&t<P.T){acc+=dt*+$('speed').value;let steps=0;
+    while(acc>=H&&t<P.T&&steps<4000){step();acc-=H;steps++;if(t-hist.t[hist.t.length-1]>=SAMPLE-1e-9)sample()}
+    if(t>=P.T-1e-9){setRun(false);$('play').textContent='Run again'}}
+  $('tread').textContent=`t = ${t.toFixed(1)} s`;$('progi').style.width=(t/P.T*100)+'%';
+  drawScene();
+  plot($('p-s'),'s',{skipLeader:1,ref:[P.d],danger:CAR,inc:[P.d,CAR]});
+  plot($('p-v'),'v',{});plot($('p-a'),'a',{sym:1});plot($('p-e'),'e',{skipLeader:1,ref:[0],sym:1});plot($('p-f'),'f',{total:1,inc:[0]});$('ftot-n').textContent=(fuel.reduce((p,q)=>p+q,0)).toFixed(3)+' gal';
+  if(frame%6===0){drawPlane();drawFuel();kpis()}frame++;
+  requestAnimationFrame(loop);
+}
+syncInputs();planeRead();reset();requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
